@@ -212,6 +212,33 @@ def teste_todas_as_transformacoes_da_interface():
             pass
 
 
+def teste_configurar_camera_manual():
+    app = Aplicacao("1pf")
+    app.configurar_camera(eye=(5, 3, -1), at=(5, 2, 6), up=(0.2, 1, 0), d=1.5,
+                          janela=(-1.2, 1.2, -0.9, 0.9), up_como_ponto=False)
+    c = app.camera
+    assert np.allclose(c.eye, [5, 3, -1]) and np.allclose(c.at, [5, 2, 6])
+    assert np.allclose(c.up, [0.2, 1, 0]) and abs(c.d - 1.5) < 1e-9
+    assert c.janela == (-1.2, 1.2, -0.9, 0.9)
+
+    # Up especificado como ponto no mundo: vetor = Up_ponto - Eye
+    app.configurar_camera(eye=(6, 2, 0), at=(6, 2, 6), up=(6, 5, 0), d=1.0,
+                          janela=(-1, 1, -1, 1), up_como_ponto=True)
+    assert np.allclose(app.camera.up, [0, 1, 0])
+
+    for args in [
+        dict(eye=(1, 1, 1), at=(1, 1, 1), up=(0, 1, 0), d=1.0, janela=(-1, 1, -1, 1)),   # Eye == At
+        dict(eye=(0, 0, 0), at=(0, 1, 0), up=(0, 1, 0), d=1.0, janela=(-1, 1, -1, 1)),   # Up colinear
+        dict(eye=(0, 0, 0), at=(0, 0, 5), up=(0, 1, 0), d=0.0, janela=(-1, 1, -1, 1)),   # d <= 0
+        dict(eye=(0, 0, 0), at=(0, 0, 5), up=(0, 1, 0), d=1.0, janela=(1, -1, -1, 1)),   # xmin >= xmax
+    ]:
+        try:
+            app.configurar_camera(**args)
+            raise AssertionError("deveria recusar câmera inválida")
+        except ValueError:
+            pass
+
+
 if __name__ == "__main__":
     for nome, f in list(globals().items()):
         if nome.startswith("teste_"):

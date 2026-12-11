@@ -57,6 +57,40 @@ class Camera:
     def copia(self):
         return copy.deepcopy(self)
 
+    def configurar(self, eye=None, at=None, up=None, d=None, janela=None, up_como_ponto=False):
+        """Atualiza Eye, At, Up (vetor ou ponto), distância focal d e janela (xmin, xmax, ymin, ymax),
+        validando todos os parâmetros antes de aplicar."""
+        novo_eye = self.eye if eye is None else np.asarray(eye, float)
+        novo_at = self.at if at is None else np.asarray(at, float)
+        novo_up = self.up if up is None else np.asarray(up, float)
+        if up_como_ponto:
+            novo_up = novo_up - novo_eye
+        novo_d = self.d if d is None else float(d)
+        nova_jan = self.janela if janela is None else tuple(float(x) for x in janela)
+
+        if novo_eye.shape != (3,) or novo_at.shape != (3,) or novo_up.shape != (3,):
+            raise ValueError("Eye, At e Up devem ter 3 coordenadas (x, y, z)")
+        if novo_d <= 1e-6:
+            raise ValueError("distância focal d deve ser positiva")
+        if len(nova_jan) != 4 or nova_jan[0] >= nova_jan[1] or nova_jan[2] >= nova_jan[3]:
+            raise ValueError("janela inválida: exige xmin < xmax e ymin < ymax")
+
+        try:
+            w = normalizar(novo_eye - novo_at)
+        except ValueError:
+            raise ValueError("Eye e At não podem ser iguais")
+        try:
+            u_vec = normalizar(novo_up)
+            normalizar(np.cross(u_vec, w))
+        except ValueError:
+            raise ValueError("Up inválido ou colinear à direção de visada (Eye - At)")
+
+        self.eye = novo_eye.copy()
+        self.at = novo_at.copy()
+        self.up = u_vec if up_como_ponto else novo_up.copy()
+        self.d = novo_d
+        self.janela = nova_jan
+
     # -- zoom (3.1.1) ----------------------------------------------------------
     def zoom(self, fator):
         """fator > 1 aproxima. Perspectiva: altera d com a janela fixa.
