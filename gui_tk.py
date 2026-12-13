@@ -70,10 +70,13 @@ class Interface:
         self.res_preview = tk.IntVar(value=160)
         self.auto_alta = tk.BooleanVar(value=True)
         self.sombra_preview = tk.BooleanVar(value=True)
+        self.up_como_ponto = tk.BooleanVar(value=False)
         self.luzes = {t: tk.BooleanVar(value=True) for t in LUZES}
+        self._widgets_cam = set()
         self._montar()
         self._ligar_eventos()
         self._log(AJUDA)
+        self._sincronizar_camera(forcar=True)
         self._atualizar_info()
         self.root.after(15, self._tick)
 
@@ -85,14 +88,41 @@ class Interface:
         f.pack(fill="x", pady=1)
         return f
 
-    def _entrada(self, pai, valor, largura=5):
+    def _entrada(self, pai, valor, largura=5, ao_enter=None, registrar=None):
         v = tk.StringVar(value=str(valor))
-        ttk.Entry(pai, textvariable=v, width=largura).pack(side="left", padx=1)
+        e = ttk.Entry(pai, textvariable=v, width=largura)
+        e.pack(side="left", padx=1)
+        if ao_enter is not None:
+            e.bind("<Return>", lambda _ev: ao_enter())
+        if registrar is not None:
+            registrar.add(e)
         return v
 
     def _montar(self):
-        painel = ttk.Frame(self.root, padding=6)
-        painel.grid(row=0, column=0, sticky="ns")
+        self.root.rowconfigure(0, weight=1)
+        painel_ext = ttk.Frame(self.root)
+        painel_ext.grid(row=0, column=0, sticky="ns")
+        painel_ext.rowconfigure(0, weight=1)
+        self._canvas_painel = tk.Canvas(painel_ext, highlightthickness=0, width=320)
+        sb = ttk.Scrollbar(painel_ext, orient="vertical", command=self._canvas_painel.yview)
+        self._canvas_painel.configure(yscrollcommand=sb.set)
+        self._canvas_painel.grid(row=0, column=0, sticky="ns")
+        sb.grid(row=0, column=1, sticky="ns")
+        painel = ttk.Frame(self._canvas_painel, padding=6)
+        win_id = self._canvas_painel.create_window((0, 0), window=painel, anchor="nw")
+
+        def _ajustar_painel(_ev=None):
+            self._canvas_painel.configure(scrollregion=self._canvas_painel.bbox("all"))
+            larg = max(painel.winfo_reqwidth(), 300)
+            self._canvas_painel.configure(width=larg)
+            self._canvas_painel.itemconfigure(win_id, width=larg)
+
+        painel.bind("<Configure>", _ajustar_painel)
+        self._canvas_painel.bind(
+            "<Enter>", lambda _e: self._canvas_painel.bind_all("<MouseWheel>", self._rolar_painel))
+        self._canvas_painel.bind(
+            "<Leave>", lambda _e: self._canvas_painel.unbind_all("<MouseWheel>"))
+
         direita = ttk.Frame(self.root, padding=(0, 6, 6, 6))
         direita.grid(row=0, column=1, sticky="n")
 
@@ -112,6 +142,38 @@ class Interface:
         for txt, az, el in [("◀", -10, 0), ("▶", 10, 0), ("▲", 0, 6), ("▼", 0, -6)]:
             ttk.Button(linha, text=txt, width=3,
                        command=lambda a=az, e=el: self._acao(lambda: self.app.orbitar(a, e))).pack(side="left")
+
+        # -- parâmetros manuais da câmera (itens 2.1 e 2.2) ------------------
+        pc = self._secao(painel, "Parâmetros da câmera (Eye, At, Up, d, janela)")
+
+        def linha_c(rotulo):
+            f = ttk.Frame(pc)
+            f.pack(fill="x", pady=1)
+            ttk.Label(f, text=rotulo, width=9).pack(side="left")
+            return f
+
+        f = linha_c("Eye (x,y,z)")
+        self.cam_eye = tuple(self._entrada(f, 0, 6, self._aplicar_camera, self._widgets_cam) for _ in range(3))
+        f = linha_c("At  (x,y,z)")
+        self.cam_at = tuple(self._entrada(f, 0, 6, self._aplicar_camera, self._widgets_cam) for _ in range(3))
+        f = linha_c("Up  (x,y,z)")
+        self.cam_up = tuple(self._entrada(f, 0, 6, self._aplicar_camera, self._widgets_cam) for _ in range(3))
+        ttk.Checkbutton(f, text="Ponto", variable=self.up_como_ponto,
+                        command=lambda: self._sincronizar_camera(forcar=True)).pack(side="left", padx=(3, 0))
+        f = linha_c("Janela X")
+        ttk.Label(f, text="min", foreground="#555").pack(side="left")
+        xmin_v = self._entrada(f, 0, 6, self._aplicar_camera, self._widgets_cam)
+        ttk.Label(f, text="max", foreground="#555").pack(side="left", padx=(4, 0))
+        xmax_v = self._entrada(f, 0, 6, self._aplicar_camera, self._widgets_cam)
+        f = linha_c("Janela Y")
+        ttk.Label(f, text="min", foreground="#555").pack(side="left")
+        ymin_v = self._entrada(f, 0, 6, self._aplicar_camera, self._widgets_cam)
+        ttk.Label(f, text="max", foreground="#555").pack(side="left", padx=(4, 0))
+        ymax_v = self._entrada(f, 0, 6, self._aplicar_camera, self._widgets_cam)
+        self.cam_jan = (xmin_v, xmax_v, ymin_v, ymax_v)
+        f = linha_c("Dist. d")
+        self.cam_d = self._entrada(f, 1.0, 6, self._aplicar_camera, self._widgets_cam)
+        ttk.Button(f, text="Aplicar câmera", command=self._aplicar_camera).pack(side="right")
 
         # -- passeio ---------------------------------------------------------
         pa = self._secao(painel, "Modo passeio (1ª pessoa)")
@@ -224,8 +286,49 @@ class Interface:
         self.console.see("end")
         self.console.configure(state="disabled")
 
+    def _rolar_painel(self, ev):
+        if self.root.winfo_containing(ev.x_root, ev.y_root) is self.canvas:
+            return
+        self._canvas_painel.yview_scroll(int(-1 * (ev.delta / 120)), "units")
+
+    def _sincronizar_camera(self, forcar=False):
+        """Atualiza os campos Eye/At/Up/d/janela com o estado atual da câmera."""
+        if not forcar and self.root.focus_get() in self._widgets_cam:
+            return
+        c = self.app.camera
+        fmt = lambda x: f"{x:.3f}".rstrip("0").rstrip(".") if abs(x) >= 1e-6 else "0"
+        for var, val in zip(self.cam_eye, c.eye):
+            var.set(fmt(val))
+        for var, val in zip(self.cam_at, c.at):
+            var.set(fmt(val))
+        up_vals = (c.eye + c.up) if self.up_como_ponto.get() else c.up
+        for var, val in zip(self.cam_up, up_vals):
+            var.set(fmt(val))
+        self.cam_d.set(fmt(c.d))
+        for var, val in zip(self.cam_jan, c.janela):
+            var.set(fmt(val))
+
+    def _aplicar_camera(self):
+        try:
+            eye = [self._num(v) for v in self.cam_eye]
+            at = [self._num(v) for v in self.cam_at]
+            up = [self._num(v) for v in self.cam_up]
+            d = self._num(self.cam_d)
+            jan = [self._num(v) for v in self.cam_jan]
+            msg = self.app.configurar_camera(eye, at, up, d, jan,
+                                             up_como_ponto=self.up_como_ponto.get())
+        except ValueError as e:
+            self._log(f"Câmera: {e}")
+            return
+        modo_up = "Up ponto" if self.up_como_ponto.get() else "Up vetor"
+        self._log(f"Câmera ({modo_up}): {msg}")
+        self._sincronizar_camera(forcar=True)
+        self._mudou()
+        self.canvas.focus_set()
+
     def _atualizar_info(self):
         self.info.configure(text=self.app.descricao_camera())
+        self._sincronizar_camera()
 
     def _mudou(self):
         """Algo mudou na cena/câmera: pede preview e, depois de parado, alta resolução."""

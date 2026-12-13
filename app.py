@@ -64,11 +64,18 @@ class Aplicacao:
     def orbitar(self, az=0.0, el=0.0):
         self.camera.orbitar(az, el)
 
+    def configurar_camera(self, eye, at, up, d, janela, up_como_ponto=False) -> str:
+        """[REQUISITO 2.1 / 2.2] Especifica Eye, At, Up (vetor ou ponto), d e janela (xmin..ymax)."""
+        self.camera.configurar(eye=eye, at=at, up=up, d=d, janela=janela,
+                               up_como_ponto=up_como_ponto)
+        return self.descricao_camera()
+
     def descricao_camera(self) -> str:
         c = self.camera
         f = lambda v: "(" + ", ".join(f"{x:.2f}" for x in v) + ")"
-        extra = f"d={c.d:.2f}" if c.modo == "perspectiva" else f"janela={c.janela[1] - c.janela[0]:.1f}"
-        return f"{c.nome} | Eye={f(c.eye)} At={f(c.at)} {extra}"
+        xmin, xmax, ymin, ymax = c.janela
+        return (f"{c.nome} | Eye={f(c.eye)} At={f(c.at)} Up={f(c.up)} "
+                f"d={c.d:.2f} jan=[{xmin:.2f},{xmax:.2f}]×[{ymin:.2f},{ymax:.2f}]")
 
     # -- modo passeio (walkthrough) -----------------------------------------
     def iniciar_passeio(self, forcar=False) -> bool:
