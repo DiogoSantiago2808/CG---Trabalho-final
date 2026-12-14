@@ -432,8 +432,8 @@ def verificar_primeiro_octante(objetos, eps=1e-9):
 # Cena completa: objetos + materiais + texturas + luzes  (Fases 2 e 3)
 # --------------------------------------------------------------------------
 POS_LAMPADA = mundo(5.0, 3.6, 5.0)                 # luz pontual sobre a Pokébola
-POS_SPOT = mundo(2.0, 3.8, 1.4)                    # holofote no teto
-ALVO_SPOT = mundo(5.0, Y_POKEBOLA, 5.0)            # centro da Pokébola
+POS_SPOT = mundo(2.0, Y_POKEBOLA, 1.4)                    # holofote no teto
+ALVO_SPOT = mundo(5.0, Y_POKEBOLA+4, 5.0)            # centro da Pokébola
 
 
 def holofote_fisico():
@@ -469,7 +469,7 @@ def montar_cena():
     luzes = [
         Ambiente(cor=(0.55, 0.66, 1.0), intensidade=0.55),
         Pontual(POS_LAMPADA, cor=(1.0, 0.93, 0.80), intensidade=0.75, atenuacao=(1.0, 0.04, 0.012)),
-        Spot(POS_SPOT, ALVO_SPOT, abertura_graus=15, expoente=14,
+        Spot(POS_SPOT, ALVO_SPOT, abertura_graus=25, expoente=14,
              cor=(1.0, 0.86, 0.55), intensidade=2.6, atenuacao=(1.0, 0.02, 0.004)),
         Direcional(SOL_DIRECAO, cor=(1.0, 0.95, 0.82), intensidade=0.95),
     ]
